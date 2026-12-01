@@ -22,7 +22,7 @@ export default function PermissionRequests({admin=false,crewId,onChanged}:{admin
     catch(e){setError(message(e));}finally{setBusy(false);}
   }
   return <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3" aria-label={admin?'Pengajuan izin dan sakit':'Izin dan sakit saya'}>
-    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-sm">{admin?'Pengajuan izin & sakit':'Izin & sakit'}</h3><button type="button" className={button+' min-h-11 text-xs'} onClick={()=>{setRevision(n=>n+1);onChanged?.();}} disabled={loading||busy}>Muat ulang</button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-sm">{admin?'Pengajuan izin & sakit':'Izin & sakit'}</h3><button type="button" aria-label={admin?'Muat ulang pengajuan':'Muat ulang izin'} className={button+' min-h-11 text-xs'} onClick={()=>{setRevision(n=>n+1);onChanged?.();}} disabled={loading||busy}>Muat ulang</button></div>
     <p className="text-xs leading-relaxed text-slate-600">{admin?'Tinjau pengajuan crew. Status kalender berubah setelah disetujui. Libur crew dapat ditetapkan melalui pengaturan status hari.':'Ajukan izin atau sakit di sini. Status berlaku setelah disetujui Super Admin. Libur crew ditetapkan admin. Konfirmasi WhatsApp dapat dipakai untuk komunikasi tambahan.'}</p>
     {error&&<p role="alert" className="ui-error rounded-xl p-3 text-sm">{error}</p>}
     {notice&&<p role="status" className="ui-success rounded-xl p-3 text-sm">{notice}</p>}

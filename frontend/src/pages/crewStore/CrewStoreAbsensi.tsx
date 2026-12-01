@@ -8,7 +8,6 @@ import CameraCapture from '../../components/attendance/CameraCapture';
 import AttendanceCalendar from '../../components/attendance/AttendanceCalendar';
 import type { DevicePosition } from '../../lib/deviceLocation';
 import { api, ApiError } from '../../lib/apiClient';
-import { useAuth } from '../../lib/AuthContext';
 
 type Step = 'loading' | 'no-schedule' | 'menu' | 'clockin-camera' | 'submitting-in' | 'clockin-result' | 'working' | 'dead-device-photo' | 'clockout-camera' | 'submitting-out' | 'clockout-result' | 'completed';
 
@@ -56,7 +55,6 @@ const jam = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(getL
 const approvalText = (value?:string) => translateUI(({PENDING:'Menunggu admin',APPROVED:'Disetujui',REJECTED:'Ditolak',NOT_REQUIRED:'Tidak perlu ditinjau',NONE:'Tidak ada'}[value||'']||value||'Belum tersedia'));
 
 export default function CrewStoreAbsensi({ showCalendar = true, onAttendanceChanged }: { showCalendar?: boolean; onAttendanceChanged?: () => void }) {
-  const { frontendRole } = useAuth();
   const contextRevision=useRef('');
   const [calendarRevision,setCalendarRevision]=useState(0);
   const [step, setStep] = useState<Step>('loading');
@@ -66,13 +64,7 @@ export default function CrewStoreAbsensi({ showCalendar = true, onAttendanceChan
   const [outNote, setOutNote] = useState('');
   const [lastResult, setLastResult] = useState<AttendanceState & { durationMinutes?: number } | null>(null);
 
-  const needsDeadDevicePhoto = !!today?.attendance && (
-    today.requiresDeadDevicePhoto !== undefined
-      ? today.requiresDeadDevicePhoto
-      : today.context?.type === 'STORE'
-        && today.context?.locationKind !== 'OFFICE'
-        && frontendRole === 'crew_store'
-  );
+  const needsDeadDevicePhoto = !!today?.attendance && Boolean(today?.requiresDeadDevicePhoto);
 
   const loadToday = useCallback(async () => {
     setErrorMsg('');

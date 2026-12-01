@@ -279,6 +279,7 @@ export default function KelolaCrew() {
             onChange={(e) => setSearch(e.target.value)}
           />
           <button
+            aria-label={translateUI("+ Tambah Crew")}
             disabled={loading || busy || !!error}
             className={`${primary} w-full sm:w-auto flex items-center justify-center gap-1.5 whitespace-nowrap`}
             onClick={() => openForm()}
