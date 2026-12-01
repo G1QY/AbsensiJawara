@@ -17,6 +17,15 @@ const { DEFAULT_GEOFENCE_RADIUS_METERS, ROLES } = require('../../config/constant
 
 const {adjacentDate,canClockIn}=require('../../utils/workShift');
 const ADMIN_ROLES = [ROLES.SUPER_ADMIN, ROLES.ADMIN_STORE, ROLES.EVENT_MANAGER];
+
+function requiresDeadDevicePhoto({ role, crew, isStore, locationKind }) {
+  if (!isStore) return false;
+  if (locationKind === 'OFFICE') return false;
+  if (crew?.assignment_kind === 'OFFICE' || crew?.assignment_kind === 'EVENT') return false;
+  if (crew?.crew_type && crew.crew_type !== 'CREW_STORE') return false;
+  if (role && role !== ROLES.CREW_STORE) return false;
+  return true;
+}
 const { wibDate, combineDateTime, scheduledEnd, overtimeMinutes: calculateOvertime, lateMinutes: calculateLate } = require('../../utils/attendanceTime');
 const { breakWindow } = require('../../utils/workBreak');
 const { uuid } = require('../crew/crew.validation');
@@ -244,7 +253,7 @@ async function checkOut(req, res, next) {
 
     const { data: existing } = await supabase
       .from('attendance_logs')
-      .select('crew_id, check_in, check_out, break_started_at, break_ended_at, attendance_date, store_assignment_id, event_assignment_id, store_schedule_id, event_schedule_id, crew:crew(user_id)')
+      .select('crew_id, check_in, check_out, break_started_at, break_ended_at, dead_device_photo_url, attendance_date, store_assignment_id, event_assignment_id, store_schedule_id, event_schedule_id, crew:crew(user_id, crew_type, assignment_kind)')
       .eq('id', id)
       .maybeSingle();
 
@@ -259,7 +268,7 @@ async function checkOut(req, res, next) {
     if (existing.store_assignment_id) {
       const { data } = await supabase
         .from('store_assignments')
-        .select('store:stores(latitude, longitude, radius_meters)')
+        .select('store:stores(latitude, longitude, radius_meters, location_kind)')
         .eq('id', existing.store_assignment_id)
         .maybeSingle();
       refLocation = data?.store;
@@ -272,6 +281,14 @@ async function checkOut(req, res, next) {
       refLocation = data?.event?.event_locations?.[0];
     }
     if (!refLocation) return res.status(404).json({ message: 'Lokasi referensi absensi tidak ditemukan.' });
+
+    const isStore = !!existing.store_assignment_id;
+    const locationKind = isStore
+      ? (refLocation.location_kind || (existing.crew?.assignment_kind === 'OFFICE' ? 'OFFICE' : 'STORE'))
+      : 'EVENT';
+    if (requiresDeadDevicePhoto({ role: req.role, crew: existing.crew, isStore, locationKind }) && !existing.dead_device_photo_url) {
+      return res.status(422).json({ message: 'Foto bukti matikan device wajib diunggah sebelum Clock Out.' });
+    }
 
     const radius = refLocation.radius_meters || DEFAULT_GEOFENCE_RADIUS_METERS;
     const { withinRadius, distanceMeters } = isWithinGeofence(lat, lng, refLocation.latitude, refLocation.longitude, radius);
@@ -563,7 +580,7 @@ async function calendar(req, res, next) {
 // id-id (assignment/schedule) yang dibutuhkan untuk memanggil check-in/out.
 async function today(req, res, next) {
   try {
-    const { data: crew, error: crewError } = await supabase.from('crew').select('id, crew_type, status, attendance_location_mode').eq('user_id', req.user.id).maybeSingle();
+    const { data: crew, error: crewError } = await supabase.from('crew').select('id, crew_type, assignment_kind, status, attendance_location_mode').eq('user_id', req.user.id).maybeSingle();
     if (crewError) throw Object.assign(new Error('Profil crew tidak dapat dimuat.'), { status: 503 });
     if (!crew) return res.status(404).json({ message: 'Profil crew tidak ditemukan untuk akun ini.' });
     if (crew.status !== 'ACTIVE') return res.status(403).json({ message: 'Akun crew tidak aktif.' });
@@ -571,20 +588,21 @@ async function today(req, res, next) {
     const todayStr = wibDate(new Date());
 
     const {data:open,error:openError}=await supabase.from('attendance_logs')
-      .select('id,check_in,check_out,break_started_at,break_ended_at,dead_device_photo_url,dead_device_note,attendance_date,status,review_status,late_minutes,overtime_minutes,overtime_status,store_assignment_id,event_assignment_id,store_schedule_id,event_schedule_id,store_schedule:store_schedules(start_time,end_time,break_start_time,break_end_time,shift_number,overtime_preapproved),event_schedule:event_schedules(start_time,end_time,break_start_time,break_end_time,overtime_preapproved),store_assignment:store_assignments(store:stores(name)),event_assignment:event_assignments(event:events(id,event_name))')
+      .select('id,check_in,check_out,break_started_at,break_ended_at,dead_device_photo_url,dead_device_note,attendance_date,status,review_status,late_minutes,overtime_minutes,overtime_status,store_assignment_id,event_assignment_id,store_schedule_id,event_schedule_id,store_schedule:store_schedules(start_time,end_time,break_start_time,break_end_time,shift_number,overtime_preapproved),event_schedule:event_schedules(start_time,end_time,break_start_time,break_end_time,overtime_preapproved),store_assignment:store_assignments(store:stores(name,location_kind)),event_assignment:event_assignments(event:events(id,event_name))')
       .eq('crew_id',crew.id).not('check_in','is',null).is('check_out',null).order('check_in',{ascending:false}).limit(1).maybeSingle();
     if(openError)throw Object.assign(new Error('Absensi yang belum clock out tidak dapat dibaca.'),{status:503});
     if(open){
       const isStore=!!open.store_assignment_id,sch=isStore?open.store_schedule:open.event_schedule;
       if(!sch)throw Object.assign(new Error('Jadwal absensi terbuka tidak ditemukan. Hubungi admin.'),{status:422});
-      return res.json({crewId:crew.id,locationMode:crew.attendance_location_mode || 'ASSIGNED',date:todayStr,hasSchedule:true,context:{type:isStore?'STORE':'EVENT',storeAssignmentId:open.store_assignment_id,storeScheduleId:open.store_schedule_id,eventAssignmentId:open.event_assignment_id,eventScheduleId:open.event_schedule_id,eventId:open.event_assignment?.event?.id||null,shiftNumber:sch.shift_number||null,scheduleDate:open.attendance_date,scheduledStart:sch.start_time,scheduledEnd:sch.end_time,breakStart:sch.break_start_time,breakEnd:sch.break_end_time,breakOpensAt:breakWindow({...sch,schedule_date:open.attendance_date})?.start.toISOString()||null,overtimePreapproved:!!sch.overtime_preapproved,locationName:isStore?open.store_assignment?.store?.name:open.event_assignment?.event?.event_name},attendance:open});
+      const locationKind = isStore ? (open.store_assignment?.store?.location_kind || (crew.assignment_kind === 'OFFICE' ? 'OFFICE' : 'STORE')) : 'EVENT';
+      return res.json({crewId:crew.id,locationMode:crew.attendance_location_mode || 'ASSIGNED',requiresDeadDevicePhoto:requiresDeadDevicePhoto({role:req.role,crew,isStore,locationKind}),date:todayStr,hasSchedule:true,context:{type:isStore?'STORE':'EVENT',locationKind,storeAssignmentId:open.store_assignment_id,storeScheduleId:open.store_schedule_id,eventAssignmentId:open.event_assignment_id,eventScheduleId:open.event_schedule_id,eventId:open.event_assignment?.event?.id||null,shiftNumber:sch.shift_number||null,scheduleDate:open.attendance_date,scheduledStart:sch.start_time,scheduledEnd:sch.end_time,breakStart:sch.break_start_time,breakEnd:sch.break_end_time,breakOpensAt:breakWindow({...sch,schedule_date:open.attendance_date})?.start.toISOString()||null,overtimePreapproved:!!sch.overtime_preapproved,locationName:isStore?open.store_assignment?.store?.name:open.event_assignment?.event?.event_name},attendance:open});
     }
 
     let storeSchedule = null;
     if (crew.crew_type === 'CREW_STORE') {
       const now=new Date();
       const {data,error}=await supabase.from('store_schedules')
-        .select('id,schedule_date,start_time,end_time,break_start_time,break_end_time,shift_number,overtime_preapproved,store_assignment:store_assignments!inner(id,crew_id,status,start_date,end_date,store:stores(name,status))')
+        .select('id,schedule_date,start_time,end_time,break_start_time,break_end_time,shift_number,overtime_preapproved,store_assignment:store_assignments!inner(id,crew_id,status,start_date,end_date,store:stores(name,status,location_kind))')
         .eq('store_assignment.crew_id',crew.id).eq('store_assignment.status','ACTIVE')
         .gte('schedule_date',adjacentDate(todayStr,-1)).lte('schedule_date',todayStr).order('schedule_date');
       if(error)throw Object.assign(new Error('Jadwal kerja tidak dapat dimuat.'),{status:503});
@@ -608,8 +626,10 @@ async function today(req, res, next) {
 
     let context = null;
     if (storeSchedule) {
+      const locationKind = storeSchedule.store_assignment.store?.location_kind || (crew.assignment_kind === 'OFFICE' ? 'OFFICE' : 'STORE');
       context = {
         type: 'STORE',
+        locationKind,
         shiftNumber: storeSchedule.shift_number || 1,
         scheduleDate: storeSchedule.schedule_date,
         storeAssignmentId: storeSchedule.store_assignment.id,
@@ -639,6 +659,7 @@ async function today(req, res, next) {
       if (eventSchedule) {
         context = {
           type: 'EVENT',
+          locationKind: 'EVENT',
           scheduleDate: eventSchedule.schedule_date,
           breakStart: eventSchedule.break_start_time,
           breakEnd: eventSchedule.break_end_time,
@@ -656,7 +677,7 @@ async function today(req, res, next) {
     }
 
     const timeOff = await timeOffFor(crew.id, context?.scheduleDate || todayStr);
-    if(timeOff) return res.json({crewId:crew.id,locationMode:crew.attendance_location_mode || 'ASSIGNED',date:todayStr,hasSchedule:false,context:null,attendance:null,timeOff});
+    if(timeOff) return res.json({crewId:crew.id,locationMode:crew.attendance_location_mode || 'ASSIGNED',requiresDeadDevicePhoto:false,date:todayStr,hasSchedule:false,context:null,attendance:null,timeOff});
     let attendance = null;
     if (context) {
       const { data, error: attendanceError } = await supabase
@@ -669,7 +690,13 @@ async function today(req, res, next) {
       attendance = data;
     }
 
-    res.json({ crewId: crew.id, locationMode: crew.attendance_location_mode || 'ASSIGNED', date: todayStr, hasSchedule: !!context, context, attendance });
+    const needsDeadDevice = requiresDeadDevicePhoto({
+      role: req.role,
+      crew,
+      isStore: context?.type === 'STORE',
+      locationKind: context?.locationKind,
+    });
+    res.json({ crewId: crew.id, locationMode: crew.attendance_location_mode || 'ASSIGNED', requiresDeadDevicePhoto: needsDeadDevice, date: todayStr, hasSchedule: !!context, context, attendance });
   } catch (err) {
     next(err);
   }
@@ -685,7 +712,7 @@ async function uploadDeadDevicePhoto(req, res, next) {
 
     const { data: existing } = await supabase
       .from('attendance_logs')
-      .select('crew_id, check_in, check_out, dead_device_photo_url')
+      .select('crew_id, check_in, check_out, dead_device_photo_url, store_assignment_id, store_assignment:store_assignments(store:stores(location_kind)), crew:crew(crew_type, assignment_kind)')
       .eq('id', id)
       .maybeSingle();
 
@@ -693,6 +720,13 @@ async function uploadDeadDevicePhoto(req, res, next) {
     if (existing.crew_id !== ownCrewId) return res.status(403).json({ message: 'Akses ditolak.' });
     if (!existing.check_in) return res.status(422).json({ message: 'Clock In belum tercatat.' });
     if (existing.check_out) return res.status(422).json({ message: 'Clock Out sudah tercatat. Foto bukti matikan device harus diunggah sebelum clock out.' });
+    const isStore = !!existing.store_assignment_id;
+    const locationKind = isStore
+      ? (existing.store_assignment?.store?.location_kind || (existing.crew?.assignment_kind === 'OFFICE' ? 'OFFICE' : 'STORE'))
+      : 'EVENT';
+    if (!requiresDeadDevicePhoto({ role: req.role, crew: existing.crew, isStore, locationKind })) {
+      return res.status(422).json({ message: 'Foto bukti matikan device hanya berlaku untuk crew di store.' });
+    }
     if (!req.file) return res.status(422).json({ message: 'Foto bukti matikan device wajib disertakan.' });
 
     const compressedPhoto = await compressAttendancePhoto(req.file.buffer);

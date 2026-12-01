@@ -8,11 +8,13 @@ import CameraCapture from '../../components/attendance/CameraCapture';
 import AttendanceCalendar from '../../components/attendance/AttendanceCalendar';
 import type { DevicePosition } from '../../lib/deviceLocation';
 import { api, ApiError } from '../../lib/apiClient';
+import { useAuth } from '../../lib/AuthContext';
 
 type Step = 'loading' | 'no-schedule' | 'menu' | 'clockin-camera' | 'submitting-in' | 'clockin-result' | 'working' | 'dead-device-photo' | 'clockout-camera' | 'submitting-out' | 'clockout-result' | 'completed';
 
 interface TodayContext {
   type: 'STORE' | 'EVENT';
+  locationKind?: 'STORE' | 'OFFICE' | 'EVENT';
   breakStart?:string|null; breakEnd?:string|null; breakOpensAt?:string|null;
   shiftNumber?: number;
   scheduleDate?: string;
@@ -42,6 +44,7 @@ interface AttendanceState {
 
 interface TodayResponse {
   locationMode?: "ASSIGNED" | "ANYWHERE";
+  requiresDeadDevicePhoto?: boolean;
   crewId: string;
   hasSchedule: boolean;
   timeOff?: {type:string;reason:string};
@@ -53,6 +56,7 @@ const jam = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(getL
 const approvalText = (value?:string) => translateUI(({PENDING:'Menunggu admin',APPROVED:'Disetujui',REJECTED:'Ditolak',NOT_REQUIRED:'Tidak perlu ditinjau',NONE:'Tidak ada'}[value||'']||value||'Belum tersedia'));
 
 export default function CrewStoreAbsensi({ showCalendar = true, onAttendanceChanged }: { showCalendar?: boolean; onAttendanceChanged?: () => void }) {
+  const { frontendRole } = useAuth();
   const contextRevision=useRef('');
   const [calendarRevision,setCalendarRevision]=useState(0);
   const [step, setStep] = useState<Step>('loading');
@@ -62,11 +66,19 @@ export default function CrewStoreAbsensi({ showCalendar = true, onAttendanceChan
   const [outNote, setOutNote] = useState('');
   const [lastResult, setLastResult] = useState<AttendanceState & { durationMinutes?: number } | null>(null);
 
+  const needsDeadDevicePhoto = !!today?.attendance && (
+    today.requiresDeadDevicePhoto !== undefined
+      ? today.requiresDeadDevicePhoto
+      : today.context?.type === 'STORE'
+        && today.context?.locationKind !== 'OFFICE'
+        && frontendRole === 'crew_store'
+  );
+
   const loadToday = useCallback(async () => {
     setErrorMsg('');
     try {
       const data = await api.get<TodayResponse>('/attendance/today');
-      const revision=JSON.stringify([data.locationMode,data.context,data.attendance?.id,data.attendance?.check_in,data.attendance?.check_out,data.attendance?.break_started_at,data.attendance?.break_ended_at]);
+      const revision=JSON.stringify([data.locationMode,data.requiresDeadDevicePhoto,data.context,data.attendance?.id,data.attendance?.check_in,data.attendance?.check_out,data.attendance?.break_started_at,data.attendance?.break_ended_at]);
       const unchanged=revision===contextRevision.current;contextRevision.current=revision;
       setToday(data);
       const target:Step=!data.hasSchedule?'no-schedule':data.attendance?.check_out?'completed':data.attendance?.check_in?'working':'menu';
@@ -293,15 +305,15 @@ export default function CrewStoreAbsensi({ showCalendar = true, onAttendanceChan
         {errorMsg && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">{errorMsg}</div>}
 
         {ctx?.breakStart&&ctx.breakEnd&&today?.attendance&&<BreakAttendance attendanceId={today.attendance.id} start={ctx.breakStart} end={ctx.breakEnd} opensAt={ctx.breakOpensAt} startedAt={today.attendance.break_started_at} endedAt={today.attendance.break_ended_at} locationName={ctx.locationName} onSaved={async()=>{await loadToday();onAttendanceChanged?.();}}/>}
-        {today?.attendance&&<DeadDevicePhoto attendanceId={today.attendance.id} locationName={ctx?.locationName} uploaded={!!today.attendance.dead_device_photo_url} onOpen={()=>setStep('dead-device-photo')} />}
-        {today?.attendance && !today.attendance.dead_device_photo_url && (
+        {needsDeadDevicePhoto && today?.attendance && <DeadDevicePhoto attendanceId={today.attendance.id} locationName={ctx?.locationName} uploaded={!!today.attendance.dead_device_photo_url} onOpen={()=>setStep('dead-device-photo')} />}
+        {needsDeadDevicePhoto && today?.attendance && !today.attendance.dead_device_photo_url && (
           <p className="text-xs text-red-600 font-medium flex items-center gap-1.5">
             <svg className="w-3.5 h-3.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
             {translateUI('Foto bukti matikan device wajib sebelum Clock Out')}
           </p>
         )}
         <button
-          disabled={(!!today?.attendance?.break_started_at&&!today.attendance.break_ended_at) || !today?.attendance?.dead_device_photo_url}
+          disabled={(!!today?.attendance?.break_started_at&&!today.attendance.break_ended_at) || (needsDeadDevicePhoto && !today?.attendance?.dead_device_photo_url)}
           onClick={() => setStep('clockout-camera')}
           className="w-full py-4 rounded-2xl bg-amber-600 text-white font-bold text-lg hover:bg-amber-700 disabled:opacity-40 flex items-center justify-center gap-3"
         >
@@ -311,7 +323,7 @@ export default function CrewStoreAbsensi({ showCalendar = true, onAttendanceChan
     );
   }
 
-  if (step === 'dead-device-photo' && today?.attendance) {
+  if (step === 'dead-device-photo' && today?.attendance && needsDeadDevicePhoto) {
     return <DeadDevicePhoto attendanceId={today.attendance.id} locationName={ctx?.locationName} page onBack={()=>setStep('working')} onUploaded={async()=>{await loadToday();onAttendanceChanged?.();setStep('working');}} />;
   }
 
