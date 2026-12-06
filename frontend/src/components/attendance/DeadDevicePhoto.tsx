@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { t as translateUI } from '../../lib/i18n';
 import { api, ApiError } from '../../lib/apiClient';
+import CameraCapture from './CameraCapture';
 
 interface DeadDevicePhotoProps {
   attendanceId: string;
@@ -13,31 +14,40 @@ interface DeadDevicePhotoProps {
 }
 
 export default function DeadDevicePhoto({ attendanceId, locationName, uploaded = false, page = false, onOpen, onBack, onUploaded }: DeadDevicePhotoProps) {
-  const input = useRef<HTMLInputElement>(null);
+  const [inlinePage, setInlinePage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
 
-  async function upload(file?: File) {
-    if (!file) return;
-    if (!file.type.startsWith('image/')) { setError('Pilih file foto dari kamera.'); return; }
+  async function upload(photo: Blob, previewUrl?: string) {
     setSubmitting(true);
     setError('');
     try {
       const form = new FormData();
-      form.append('photo', file, file.name || 'dead_device.jpg');
+      form.append('photo', photo, 'dead_device.jpg');
       form.append('note', note);
       await api.postForm(`/attendance/${attendanceId}/dead-device-photo`, form);
+      setInlinePage(false);
       await onUploaded?.();
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : reason instanceof Error ? reason.message : 'Gagal mengunggah foto bukti matikan device.');
-      if (input.current) input.current.value = '';
     } finally {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
       setSubmitting(false);
     }
   }
 
-  if (!page) {
+  function openCamera() {
+    if (onOpen) onOpen();
+    else setInlinePage(true);
+  }
+
+  function closeCamera() {
+    if (onBack) onBack();
+    else setInlinePage(false);
+  }
+
+  if (!page && !inlinePage) {
     if (uploaded) {
       return (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 flex items-center justify-between gap-3">
@@ -47,8 +57,7 @@ export default function DeadDevicePhoto({ attendanceId, locationName, uploaded =
             </svg>
             <span className="text-sm font-semibold">{translateUI('Foto bukti matikan device sudah tersimpan')}</span>
           </div>
-          <input ref={input} className="sr-only" type="file" accept="image/*" capture="environment" onChange={e => void upload(e.currentTarget.files?.[0])} />
-          <button type="button" onClick={() => (onOpen ? onOpen() : input.current?.click())} className="text-xs font-semibold text-emerald-700 underline hover:text-emerald-900">
+          <button type="button" onClick={openCamera} className="text-xs font-semibold text-emerald-700 underline hover:text-emerald-900">
             {translateUI('Ganti Foto')}
           </button>
         </div>
@@ -56,11 +65,10 @@ export default function DeadDevicePhoto({ attendanceId, locationName, uploaded =
     }
     return (
       <div className="space-y-2">
-        <input ref={input} className="sr-only" type="file" accept="image/*" capture="environment" onChange={e => void upload(e.currentTarget.files?.[0])} />
         <button
           type="button"
           disabled={submitting}
-          onClick={() => (onOpen ? onOpen() : input.current?.click())}
+          onClick={openCamera}
           className="w-full min-h-12 rounded-xl bg-red-600 hover:bg-red-700 px-4 py-3 text-sm font-bold text-white flex items-center justify-center gap-2.5 disabled:opacity-60 shadow-sm"
         >
           <svg className="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -79,7 +87,7 @@ export default function DeadDevicePhoto({ attendanceId, locationName, uploaded =
   return (
     <section className="mx-auto w-full max-w-lg space-y-4 p-3 sm:p-6" aria-labelledby="dead-device-title">
       <div className="flex items-center gap-3">
-        <button type="button" onClick={onBack} className="min-h-11 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700">← {translateUI('Kembali ke absen')}</button>
+        <button type="button" disabled={submitting} onClick={closeCamera} className="min-h-11 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 disabled:opacity-50">← {translateUI('Kembali ke absen')}</button>
       </div>
       <div className="rounded-2xl border border-orange-200 bg-orange-50 p-4">
         <h2 id="dead-device-title" className="font-semibold text-orange-950">{translateUI('Foto Bukti Matikan Device')}</h2>
@@ -88,14 +96,19 @@ export default function DeadDevicePhoto({ attendanceId, locationName, uploaded =
       </div>
       <label className="block text-sm text-slate-700">
         {translateUI('Catatan')}
-        <textarea maxLength={2000} value={note} onChange={e => setNote(e.target.value)} className="mt-1 min-h-24 w-full rounded-xl border border-slate-200 bg-white p-3" placeholder={translateUI('Catatan kondisi perangkat yang sudah dimatikan')} />
+        <textarea maxLength={2000} disabled={submitting} value={note} onChange={e => setNote(e.target.value)} className="mt-1 min-h-24 w-full rounded-xl border border-slate-200 bg-white p-3 disabled:opacity-60" placeholder={translateUI('Catatan kondisi perangkat yang sudah dimatikan')} />
       </label>
       {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      <input ref={input} className="sr-only" type="file" accept="image/*" capture="environment" onChange={e => void upload(e.currentTarget.files?.[0])} />
-      <button type="button" disabled={submitting} onClick={() => input.current?.click()} className="min-h-14 w-full rounded-xl bg-orange-600 px-4 py-3 font-semibold text-white hover:bg-orange-700 disabled:opacity-60">
-        {submitting ? translateUI('Mengunggah foto bukti matikan device...') : translateUI('Buka kamera dan ambil foto')}
-      </button>
-      <p className="text-xs text-slate-500">{translateUI('Setelah foto tersimpan, Anda akan kembali ke halaman absen.')}</p>
+      {submitting && <p role="status" className="text-center text-sm font-medium text-orange-700">{translateUI('Mengunggah foto bukti matikan device...')}</p>}
+      <CameraCapture
+        accentColor="amber"
+        locationName={locationName}
+        facingMode="environment"
+        faceGuide={false}
+        activityLabel={translateUI('Foto Bukti Matikan Device')}
+        onCapture={upload}
+      />
+      <p className="text-xs text-slate-500">{translateUI('Foto hanya dapat diambil langsung dari kamera. Galeri tidak tersedia.')} {translateUI('Setelah foto tersimpan, Anda akan kembali ke halaman absen.')}</p>
     </section>
   );
 }
