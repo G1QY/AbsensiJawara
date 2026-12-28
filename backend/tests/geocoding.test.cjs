@@ -50,7 +50,41 @@ test('Redis cache avoids provider calls and shared store failure fails closed', 
   let calls = 0;
   const service = createGeocoder({ getRedis: () => ({ isReady: true, get: async () => JSON.stringify([{ address: 'Cached street' }]) }), fetcher: async () => { calls++; } });
   assert.equal((await service.reverse(0, 0))[0].address, 'Cached street'); assert.equal(calls, 0);
-  await assert.rejects(createGeocoder({ getRedis: () => ({ get: async () => { throw new Error('redis down'); } }) }).reverse(0, 0), { status: 503 });
+  await assert.rejects(createGeocoder({ getRedis: () => ({ get: async () => { throw new Error('redis down'); } }) }).reverse(0, 0), error => {
+    assert.equal(error.status, 503);
+    assert.deepEqual(error.diagnostic, { component: 'geocoder', reason: 'redis_cache_read_error' });
+    return true;
+  });
+});
+test('provider failures have safe diagnostics without exposing response content', async () => {
+  await assert.rejects(create({ fetcher: async () => response({ secret: 'not logged' }, 502) }).reverse(0, 0), error => {
+    assert.equal(error.status, 503);
+    assert.deepEqual(error.diagnostic, { component: 'geocoder', reason: 'provider_http_error', providerStatus: 502 });
+    assert.equal(JSON.stringify(error.diagnostic).includes('secret'), false);
+    return true;
+  });
+});
+test('error handler logs only allowlisted geocoder diagnostics', () => {
+  const errorHandler = require('../src/middlewares/errorHandler');
+  const originalError = console.error;
+  let log;
+  let responseBody;
+  const res = {
+    status(code) { this.statusCode = code; return this; },
+    json(body) { responseBody = body; return body; },
+  };
+  console.error = value => { log = value; };
+  try {
+    errorHandler(Object.assign(new Error('https://private.example/token'), {
+      status: 503,
+      diagnostic: { component: 'geocoder', reason: 'provider_http_error', providerStatus: 502, url: 'https://private.example/token' },
+    }), { requestId: 'test-request', method: 'POST' }, res, () => {});
+  } finally { console.error = originalError; }
+  assert.deepEqual(JSON.parse(log), {
+    event: 'request_failed', requestId: 'test-request', status: 503, method: 'POST',
+    component: 'geocoder', reason: 'provider_http_error', providerStatus: 502,
+  });
+  assert.deepEqual(responseBody, { message: 'Terjadi kesalahan pada server.', requestId: 'test-request' });
 });
 test('an unmapped street falls back to a named area, with spacing and cached results', async () => {
   let clock = 0; const requests = [];

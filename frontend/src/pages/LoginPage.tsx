@@ -1,9 +1,9 @@
 import {t as translateUI} from '../lib/i18n';
 import { useState, useRef, useEffect } from 'react';
 import './LoginPage.css';
-import companyLandscape from '../assets/company-landscape.jpg';
-import companyPortrait from '../assets/company-portrait.jpg';
-import JawaraLogo from '../assets/landscape.jpg';
+import companyLandscape from '../assets/company-landscape-optimized.jpg';
+import companyPortrait from '../assets/company-portrait-optimized.jpg';
+import JawaraLogo from '../assets/jawara-logo-optimized.jpg';
 import { useAuth } from '../lib/AuthContext';
 import FloatingInput from '../components/ui/FloatingInput';
 import Modal from '../components/ui/Modal';
@@ -582,15 +582,18 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="login-page min-h-screen flex flex-col md:flex-row bg-[#f9f9f9] text-[#1a1c1c]" style={{ fontFamily: "'Inter', system-ui, sans-serif" }}>
-      <img src={companyPortrait} alt="" aria-hidden="true" className="login-mobile-background" />
+    <main className="login-page min-h-screen flex flex-col md:flex-row bg-[#f9f9f9] text-[#1a1c1c]" style={{ fontFamily: "'Inter', system-ui, sans-serif" }}>
+      <picture className="login-visual-media">
+        <source media="(max-width: 767px)" srcSet={companyPortrait} />
+        <img src={companyLandscape} alt="JAWARA, Burger Chill, dan Kripik Bujangan" width={1254} height={700} fetchPriority="high" className="login-company-image" />
+      </picture>
       {/* Form Section (Left) */}
       <div className="login-form-section w-full md:w-1/2 flex flex-col justify-center items-center p-6 md:p-10 relative z-10">
         <div className="login-panel w-full max-w-sm space-y-8">
           {/* Brand / Logo */}
           <div className="flex items-center justify-center gap-2.5 mb-10">
             <div className="h-10 w-14 rounded-[6px] overflow-hidden flex-shrink-0 ring-1 ring-[#e2e8f0] bg-white">
-              <img src={JawaraLogo} alt="JAWARA" className="h-full w-full object-cover" />
+              <img src={JawaraLogo} alt="JAWARA" width={112} height={80} className="h-full w-full object-cover" />
             </div>
             <span className="text-[22px] font-semibold tracking-tighter uppercase text-[#1a1c1c]">JAWARA</span>
           </div>
@@ -609,10 +612,6 @@ export default function LoginPage() {
 
           <p className="text-[11px] text-[#1a1c1c] text-center">&copy; 2026 JAWARA. All rights reserved.</p>
         </div>
-      </div>
-
-      <div className="login-company-visual hidden md:flex md:w-1/2">
-        <img src={companyLandscape} alt="JAWARA, Burger Chill, dan Kripik Bujangan" className="login-company-image" />
       </div>
 
       <Modal open={showGuestModal} onClose={() => setShowGuestModal(false)} title={translateUI("Masuk sebagai Guest Crew")}>
@@ -646,7 +645,7 @@ export default function LoginPage() {
         </div>
       </Modal>
 
-    </div>
+    </main>
   );
 }
 

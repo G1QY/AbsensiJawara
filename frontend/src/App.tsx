@@ -1,37 +1,38 @@
 import {t as translateUI, tx, useLanguage} from './lib/i18n';
 import LanguageSelect from './components/ui/LanguageSelect';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import EventManagerWorkspace from './pages/eventManager/EventManagerWorkspace';
-import StaffWorkspace from './pages/staff/StaffWorkspace';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import type {FrontendRole as Role} from './lib/AuthContext';
 import {accountRoles} from './lib/accountRoles';
-import AccountsWorkspace from './pages/admin/AccountsWorkspace';
-import HeadStoreWorkspace from './pages/headStore/HeadStoreWorkspace';
 import LoginPage from './pages/LoginPage';
 import { useAuth } from './lib/AuthContext';
-import Sidebar from './components/layout/Sidebar';
-import TopNav from './components/layout/TopNav';
 import { ToastContainer } from './components/ui/Toast';
-import KelolaCrew from './pages/admin/KelolaCrew';
-import AdminPages from './pages/admin/AdminPages';
-import EventWorkspace from './pages/admin/EventWorkspace';
-import DashboardWorkspace from './pages/admin/DashboardWorkspace';
-import PayrollWorkspace from './pages/admin/PayrollWorkspace';
-import PersonalPayroll from './pages/payroll/PersonalPayroll';
-import AdminAbsensi from './pages/admin/AdminAbsensi';
-import CrewAttendance from './pages/crewStore/CrewStoreAbsensi';
-import AttendanceHistory from './pages/crewEvent/CeAbsensi';
-import ProfilePage from './pages/account/ProfilePage';
-import SettingsPage from './pages/account/SettingsPage';
 import ThemeToggle from './components/ui/ThemeToggle';
-import GuestCrewPortal from './pages/guest/GuestCrewPortal';
-import CrewEventDashboard from './pages/crewEvent/CrewEventDashboard';
-import CrewEventEvents from './pages/crewEvent/CrewEventEvents';
-import CeInventory from './pages/crewEvent/CeInventory';
-import CeOperasional from './pages/crewEvent/CeOperasional';
-import CrewEventPayroll from './pages/crewEvent/CrewEventPayroll';
-import CrewStoreDashboard from './pages/crewStore/CrewStoreDashboard';
-import CrewStorePayroll from './pages/crewStore/CrewStorePayroll';
+
+const Sidebar = lazy(() => import('./components/layout/Sidebar'));
+const TopNav = lazy(() => import('./components/layout/TopNav'));
+const EventManagerWorkspace = lazy(() => import('./pages/eventManager/EventManagerWorkspace'));
+const StaffWorkspace = lazy(() => import('./pages/staff/StaffWorkspace'));
+const AccountsWorkspace = lazy(() => import('./pages/admin/AccountsWorkspace'));
+const HeadStoreWorkspace = lazy(() => import('./pages/headStore/HeadStoreWorkspace'));
+const KelolaCrew = lazy(() => import('./pages/admin/KelolaCrew'));
+const AdminPages = lazy(() => import('./pages/admin/AdminPages'));
+const EventWorkspace = lazy(() => import('./pages/admin/EventWorkspace'));
+const DashboardWorkspace = lazy(() => import('./pages/admin/DashboardWorkspace'));
+const PayrollWorkspace = lazy(() => import('./pages/admin/PayrollWorkspace'));
+const PersonalPayroll = lazy(() => import('./pages/payroll/PersonalPayroll'));
+const AdminAbsensi = lazy(() => import('./pages/admin/AdminAbsensi'));
+const CrewAttendance = lazy(() => import('./pages/crewStore/CrewStoreAbsensi'));
+const AttendanceHistory = lazy(() => import('./pages/crewEvent/CeAbsensi'));
+const ProfilePage = lazy(() => import('./pages/account/ProfilePage'));
+const SettingsPage = lazy(() => import('./pages/account/SettingsPage'));
+const GuestCrewPortal = lazy(() => import('./pages/guest/GuestCrewPortal'));
+const CrewEventDashboard = lazy(() => import('./pages/crewEvent/CrewEventDashboard'));
+const CrewEventEvents = lazy(() => import('./pages/crewEvent/CrewEventEvents'));
+const CeInventory = lazy(() => import('./pages/crewEvent/CeInventory'));
+const CeOperasional = lazy(() => import('./pages/crewEvent/CeOperasional'));
+const CrewEventPayroll = lazy(() => import('./pages/crewEvent/CrewEventPayroll'));
+const CrewStoreDashboard = lazy(() => import('./pages/crewStore/CrewStoreDashboard'));
+const CrewStorePayroll = lazy(() => import('./pages/crewStore/CrewStorePayroll'));
 
 type Toast = { id: string; message: string; type: 'success' | 'error' | 'warning' | 'info' };
 
@@ -175,37 +176,41 @@ export default function App() {
   };
 
   return (
-    <div className={`app-shell flex h-screen overflow-hidden ${role === 'guest_crew' ? 'bg-slate-100' : 'bg-slate-50'}`}>
-      <Sidebar
-        role={role}
-        currentPage={activePage}
-        onNavigate={navigate}
-        collapsed={sidebarCollapsed}
-        onToggle={() => setSidebarCollapsed(value => !value)}
-        mobileOpen={mobileNavOpen}
-        onCloseMobile={() => setMobileNavOpen(false)}
-        userName={auth.user.full_name}
-        avatarUrl={auth.user.avatarUrl}
-      />
-      <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-        <TopNav
-          breadcrumbs={meta.breadcrumbs}
-          title={meta.title}
+    <Suspense fallback={<div className="flex h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">{translateUI('Memuat halaman...')}</div>}>
+      <div className={`app-shell flex h-screen overflow-hidden ${role === 'guest_crew' ? 'bg-slate-100' : 'bg-slate-50'}`}>
+        <Sidebar
           role={role}
-          onLogout={() => {
-            logout();
-            setCurrentPage('admin-crew');
-          }}
-          onOpenMobileNav={() => setMobileNavOpen(true)}
+          currentPage={activePage}
+          onNavigate={navigate}
+          collapsed={sidebarCollapsed}
+          onToggle={() => setSidebarCollapsed(value => !value)}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
           userName={auth.user.full_name}
-          userEmail={auth.user.email}
           avatarUrl={auth.user.avatarUrl}
-          onProfile={() => navigate('account-profile')}
-          onSettings={() => navigate('account-settings')}
         />
-        <main key={activePage} className={`employee-content flex-1 min-h-0 overflow-y-auto overflow-x-hidden ${role !== 'admin' ? 'employee-mobile' : ''}`}>{renderContent()}</main>
+        <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+          <TopNav
+            breadcrumbs={meta.breadcrumbs}
+            title={meta.title}
+            role={role}
+            onLogout={() => {
+              logout();
+              setCurrentPage('admin-crew');
+            }}
+            onOpenMobileNav={() => setMobileNavOpen(true)}
+            userName={auth.user.full_name}
+            userEmail={auth.user.email}
+            avatarUrl={auth.user.avatarUrl}
+            onProfile={() => navigate('account-profile')}
+            onSettings={() => navigate('account-settings')}
+          />
+          <main key={activePage} className={`employee-content flex-1 min-h-0 overflow-y-auto overflow-x-hidden ${role !== 'admin' ? 'employee-mobile' : ''}`}>
+            {renderContent()}
+          </main>
+        </div>
+        <ToastContainer toasts={toasts} onRemove={id => setToasts(items => items.filter(item => item.id !== id))} />
       </div>
-      <ToastContainer toasts={toasts} onRemove={id => setToasts(items => items.filter(item => item.id !== id))} />
-    </div>
+    </Suspense>
   );
 }

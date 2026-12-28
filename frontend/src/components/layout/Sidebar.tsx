@@ -1,7 +1,7 @@
 import {t as translateUI} from '../../lib/i18n';
 import { useAuth } from '../../lib/AuthContext';
 import { useState } from 'react';
-import fotoSnapsLogo from '../../assets/landscape.jpg';
+import fotoSnapsLogo from '../../assets/jawara-logo-optimized.jpg';
 
 import type { FrontendRole as Role } from '../../lib/AuthContext';
 import {accountRoles} from '../../lib/accountRoles';
